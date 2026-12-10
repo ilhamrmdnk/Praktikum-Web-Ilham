@@ -1,0 +1,1079 @@
+openapi: 3.1.0
+info:
+  title: LastKey Secure Digital Vault REST API
+  version: 0.3.0
+  summary: Spesifikasi OpenAPI 3.1.0 untuk REST API v1 LastKey Milestone 3 (v0.3)
+  description: >-
+    Kontrak REST API v1 untuk aplikasi LastKey (Secure Digital Vault dengan konsep
+    Dead Man's Switch). Mendukung operasi CRUD pada resource utama Vault serta
+    pembacaan resource berelasi VaultFile, dilengkapi validasi Zod v4 dan format
+    error standar Problem Details RFC 9457 (application/problem+json).
+  contact:
+    name: Ilham Ramadhan — Praktikum PAW Modul 8
+    email: owner@example.test
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: /api/v1
+    description: Local Next.js App Router API v1 server (/api/v1)
+
+security:
+  - bearerAuth: []
+  - sessionCookie: []
+
+tags:
+  - name: Vaults
+    description: Operasi koleksi dan detail pada resource utama Vault
+  - name: VaultFiles
+    description: Operasi pembacaan sub-resource berelasi VaultFile milik suatu Vault
+  - name: Release
+    description: Integrasi kriptografi kunci publik (Ed25519 + X25519) untuk pelepasan darurat Vault
+  - name: External
+    description: Integrasi layanan eksternal gratis (TimeAPI.io UTC Oracle) dengan timeout dan fallback
+
+paths:
+  /vaults:
+    get:
+      tags:
+        - Vaults
+      summary: Ambil daftar koleksi Vault dengan filter dan paginasi
+      description: >-
+        Mengambil daftar Vault dari PostgreSQL dengan dukungan paginasi (page, limit
+        maks. 50) dan filter berdasarkan status, recipientId, checkInInterval, serta
+        pencarian nama/ID. Menghitung total item menggunakan transaksi Prisma.
+      operationId: listVaults
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/VaultStatusQueryParam'
+        - $ref: '#/components/parameters/RecipientIdQueryParam'
+        - $ref: '#/components/parameters/CheckInIntervalQueryParam'
+        - $ref: '#/components/parameters/SearchQueryParam'
+      responses:
+        '200':
+          description: Daftar koleksi Vault beserta metadata paginasi berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+    post:
+      tags:
+        - Vaults
+      summary: Buat resource Vault baru
+      description: >-
+        Membuat kompartemen Vault baru setelah memvalidasi JSON body menggunakan
+        vaultApiCreateSchema (termasuk aturan semantik proporsi gracePeriod terhadap
+        checkInInterval) dan mengenkripsi description dengan AES-256-GCM + AAD.
+      operationId: createVault
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        description: Payload JSON untuk pembuatan Vault baru
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultCreateInput'
+      responses:
+        '201':
+          description: Vault baru berhasil dibuat di PostgreSQL.
+          headers:
+            Location:
+              description: Path URI menuju resource Vault yang baru dibuat (mis. /api/v1/vaults/v-7).
+              schema:
+                type: string
+                examples:
+                  - /api/v1/vaults/v-7
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultSingleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntityProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /vaults/{id}:
+    parameters:
+      - $ref: '#/components/parameters/VaultIdPathParam'
+
+    get:
+      tags:
+        - Vaults
+      summary: Ambil detail satu Vault berdasarkan ID
+      description: >-
+        Mengambil detail Vault spesifik berdasarkan parameter path id beserta objek
+        relasi recipient dan daftar files, sekaligus mendekripsi description.
+      operationId: getVaultById
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Detail Vault ditemukan dan berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultSingleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+    patch:
+      tags:
+        - Vaults
+      summary: Perbarui sebagian field Vault secara parsial
+      description: >-
+        Memperbarui satu atau lebih field pada Vault secara parsial (PATCH). Menolak
+        body kosong ({}), field yang tidak dikenali, maupun pelanggaran aturan semantik
+        checkInInterval terhadap gracePeriod. Operasi PUT tidak diimplementasikan.
+      operationId: updateVaultById
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        description: Payload JSON parsial (minimal satu field wajib dikirim)
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultPatchInput'
+      responses:
+        '200':
+          description: Data Vault berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultSingleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          $ref: '#/components/responses/ConflictProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntityProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+    delete:
+      tags:
+        - Vaults
+      summary: Hapus Vault berdasarkan ID
+      description: >-
+        Menghapus record Vault dari PostgreSQL. Mengembalikan 204 No Content tanpa body
+        apabila berhasil, 404 Not Found apabila ID tidak ditemukan (P2025), atau 409
+        Conflict apabila Vault berstatus LOCKED atau masih memiliki konflik relasi
+        foreign key VaultFile (P2003).
+      operationId: deleteVaultById
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Vault berhasil dihapus (204 No Content tanpa body).
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          $ref: '#/components/responses/ConflictProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /vaults/{id}/files:
+    get:
+      tags:
+        - VaultFiles
+      summary: Ambil daftar VaultFile yang berelasi dengan suatu Vault
+      description: >-
+        Mengambil koleksi metadata file terenkripsi (VaultFile) yang dimiliki oleh
+        Vault dengan ID tertentu, mendukung paginasi (page, limit maks. 50) serta
+        filter cipher dan search nama file.
+      operationId: listVaultFilesByVaultId
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/VaultIdPathParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CipherQueryParam'
+        - $ref: '#/components/parameters/SearchQueryParam'
+      responses:
+        '200':
+          description: Daftar VaultFile milik Vault berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultFileListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /vaults/{id}/release-package:
+    post:
+      tags:
+        - Release
+      summary: Bangun Signed & Asymmetrically Wrapped Vault Release Bundle
+      description: >-
+        Menghasilkan paket pelepasan darurat Vault yang dienkripsi menggunakan per-release
+        DEK (AES-256-GCM + AAD), dibungkus ke kunci publik X25519 milik Emergency Recipient
+        (Ephemeral-Static X25519 ECDH + HKDF-SHA256), dan ditandatangani dengan Ed25519.
+      operationId: createVaultReleasePackage
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/VaultIdPathParam'
+      requestBody:
+        required: true
+        description: Kunci publik X25519 SPKI PEM milik Emergency Recipient
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultReleaseRequestInput'
+      responses:
+        '200':
+          description: Signed Vault Release Bundle berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultReleaseBundleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntityProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /vaults/verify-release:
+    post:
+      tags:
+        - Release
+      summary: Verifikasi tanda tangan Ed25519, status pencabutan kid, dan buka paket Release
+      description: >-
+        Memverifikasi keaslian tanda tangan digital Ed25519, mencocokkan fingerprint SHA-256
+        SPKI (kid), memeriksa Key Revocation Registry (fail-closed terhadap kunci REVOKED),
+        serta membuka DEK X25519 dan payload AES-256-GCM.
+      operationId: verifyVaultReleasePackage
+      security: []
+      requestBody:
+        required: true
+        description: Paket release bertanda tangan beserta kunci publik tepercaya dan kunci privat X25519 penerima
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultVerifyReleaseInput'
+      responses:
+        '200':
+          description: Paket release sah dan berhasil didekripsi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultVerifyReleaseResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntityProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /external/time-sync:
+    get:
+      tags:
+        - External
+      summary: Verifikasi waktu UTC Dead Man's Switch terhadap layanan eksternal TimeAPI.io
+      description: >-
+        Mengambil waktu UTC tepercaya dari layanan eksternal TimeAPI.io dengan batas waktu
+        (timeout) 2500 ms dan menghitung selisih jam (driftMs) terhadap jam server lokal.
+        Apabila layanan eksternal mengalami timeout atau galat jaringan/5xx, endpoint otomatis
+        menggunakan fallback jam NTP lokal server (degraded: true).
+      operationId: getExternalTimeSync
+      security: []
+      responses:
+        '200':
+          description: Status sinkronisasi waktu UTC berhasil diperoleh (baik dari TimeAPI.io maupun fallback lokal).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalTimeSyncResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '500':
+          $ref: '#/components/responses/InternalServerErrorProblem'
+
+  /cuaca:
+    get:
+      tags:
+        - External
+      summary: Ambil suhu terkini sekitar kampus dari layanan eksternal Open-Meteo
+      description: >-
+        Memanggil API publik Open-Meteo dari sisi server dengan timeout 3 detik,
+        pemeriksaan res.ok, dan validasi Zod. Mengembalikan 200 dengan header
+        Cache-Control: no-store bila berhasil, atau 503 Service Unavailable
+        (application/problem+json) bila layanan eksternal gagal dihubungi.
+      operationId: ambilCuaca
+      security: []
+      responses:
+        '200':
+          description: Data suhu terkini berhasil diambil dari Open-Meteo.
+          headers:
+            Cache-Control:
+              description: Mencegah penyimpanan cache HTTP untuk data suhu real-time.
+              schema:
+                type: string
+                examples:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuacaResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableProblem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HMAC-SHA256-SessionToken
+      description: Signed LastKey session token dikirim melalui header Authorization Bearer.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lastkey_session
+      description: Signed HTTP-only session cookie (SameSite=Lax, Secure di produksi).
+
+  parameters:
+    VaultIdPathParam:
+      name: id
+      in: path
+      required: true
+      description: ID unik Vault sesuai tipe String @id di Prisma (mis. v-1, v-2)
+      schema:
+        $ref: '#/components/schemas/VaultId'
+
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: Nomor halaman paginasi (mulai dari 1)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Jumlah maksimum item per halaman (1 hingga 50)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 10
+
+    VaultStatusQueryParam:
+      name: status
+      in: query
+      required: false
+      description: Filter berdasarkan status Vault
+      schema:
+        $ref: '#/components/schemas/VaultStatusEnum'
+
+    RecipientIdQueryParam:
+      name: recipientId
+      in: query
+      required: false
+      description: Filter berdasarkan ID Emergency Recipient (mis. rec-1)
+      schema:
+        type: string
+        minLength: 1
+
+    CheckInIntervalQueryParam:
+      name: checkInInterval
+      in: query
+      required: false
+      description: Filter berdasarkan interval check-in Dead Man's Switch
+      schema:
+        $ref: '#/components/schemas/CheckInIntervalEnum'
+
+    CipherQueryParam:
+      name: cipher
+      in: query
+      required: false
+      description: Filter berdasarkan algoritma cipher VaultFile (mis. AES-256 GCM)
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+
+    SearchQueryParam:
+      name: search
+      in: query
+      required: false
+      description: Kata kunci pencarian case-insensitive pada nama atau ID
+      schema:
+        type: string
+        maxLength: 100
+
+  responses:
+    BadRequestProblem:
+      description: >-
+        400 Bad Request — Format JSON body rusak/kosong, parameter query tidak valid,
+        atau format parameter path ID tidak sesuai pola.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    UnauthorizedProblem:
+      description: >-
+        401 Unauthorized — Permintaan tidak menyertakan sesi aktif atau token sesi
+        kedaluwarsa / gagal verifikasi integritas HMAC-SHA256.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    ForbiddenProblem:
+      description: >-
+        403 Forbidden — Peran pengguna tidak diizinkan (RBAC) atau pengguna mencoba
+        mengakses objek Vault/Recipient milik pengguna lain (Anti-IDOR).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    NotFoundProblem:
+      description: 404 Not Found — Resource Vault dengan ID yang diminta tidak ditemukan.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    ConflictProblem:
+      description: >-
+        409 Conflict — Penghapusan atau pembaruan ditolak karena konflik relasi foreign
+        key (P2003/P2014) atau Vault sedang berstatus LOCKED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    UnprocessableEntityProblem:
+      description: >-
+        422 Unprocessable Content — Isi payload JSON gagal melewati validasi skema Zod
+        atau aturan semantik Dead Man's Switch.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    InternalServerErrorProblem:
+      description: 500 Internal Server Error — Kesalahan tak terduga pada sisi server/database.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+    ServiceUnavailableProblem:
+      description: 503 Service Unavailable — Layanan eksternal cuaca tidak dapat dihubungi atau mengembalikan respons tidak valid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
+  schemas:
+    VaultId:
+      type: string
+      minLength: 3
+      maxLength: 64
+      pattern: '^v-[1-9][0-9]*$'
+      examples:
+        - v-1
+
+    VaultStatusEnum:
+      type: string
+      enum:
+        - ACTIVE
+        - LOCKED
+        - PENDING
+
+    CheckInIntervalEnum:
+      type: string
+      enum:
+        - 7 days
+        - 14 days
+        - 30 days
+
+    GracePeriodEnum:
+      type: string
+      enum:
+        - 24 hours
+        - 48 hours
+        - 72 hours
+
+    RecipientSummary:
+      type: object
+      required:
+        - id
+        - name
+        - role
+        - email
+      properties:
+        id:
+          type: string
+          examples:
+            - rec-1
+        name:
+          type: string
+          examples:
+            - Sarah Connor
+        role:
+          type: string
+          examples:
+            - Emergency Trustee
+        email:
+          type: string
+          format: email
+          examples:
+            - sarah.connor@example.test
+
+    VaultFileDto:
+      type: object
+      required:
+        - id
+        - name
+        - size
+        - cipher
+        - vaultId
+        - createdAt
+      properties:
+        id:
+          type: string
+          examples:
+            - cmlk12345file01
+        name:
+          type: string
+          examples:
+            - passport_scan_verified.pdf.enc
+        size:
+          type: string
+          examples:
+            - 2.4 MB
+        cipher:
+          type: string
+          examples:
+            - AES-256 GCM
+        vaultId:
+          $ref: '#/components/schemas/VaultId'
+        createdAt:
+          type: string
+          format: date-time
+
+    VaultDto:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - status
+        - encryptionStatus
+        - checkInInterval
+        - gracePeriod
+        - lastUpdated
+        - nextCheckIn
+        - lastCheckIn
+        - recipientId
+        - ownerId
+        - fileCount
+        - recipient
+        - files
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/VaultId'
+        name:
+          type: string
+          minLength: 3
+          maxLength: 50
+          examples:
+            - Important Documents
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          examples:
+            - Legal papers, credentials, and identity certificates
+        status:
+          $ref: '#/components/schemas/VaultStatusEnum'
+        encryptionStatus:
+          type: string
+          examples:
+            - AES-256 GCM
+        checkInInterval:
+          $ref: '#/components/schemas/CheckInIntervalEnum'
+        gracePeriod:
+          $ref: '#/components/schemas/GracePeriodEnum'
+        lastUpdated:
+          type: string
+          examples:
+            - Just now
+        nextCheckIn:
+          type:
+            - string
+            - 'null'
+          examples:
+            - 30 days 00 hours
+        lastCheckIn:
+          type:
+            - string
+            - 'null'
+          examples:
+            - Just now (Initialized)
+        recipientId:
+          type:
+            - string
+            - 'null'
+          examples:
+            - rec-1
+        ownerId:
+          type:
+            - string
+            - 'null'
+          examples:
+            - user-owner-1
+        fileCount:
+          type: integer
+          minimum: 0
+          examples:
+            - 3
+        recipient:
+          anyOf:
+            - $ref: '#/components/schemas/RecipientSummary'
+            - type: 'null'
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/VaultFileDto'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    VaultCreateInput:
+      type: object
+      required:
+        - name
+        - recipientId
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 50
+          description: Nama kompartemen Vault (3 hingga 50 karakter)
+          examples:
+            - Server Master Backup Keys
+        description:
+          type: string
+          maxLength: 200
+          default: ''
+          description: Deskripsi isi Vault (akan dienkripsi dengan AES-256-GCM + AAD)
+          examples:
+            - Kunci enkripsi cadangan server produksi
+        recipientId:
+          type: string
+          minLength: 1
+          description: ID Emergency Recipient yang terdaftar di tabel Recipient
+          examples:
+            - rec-1
+        recipient:
+          type: string
+          minLength: 1
+          description: Alias opsional dari recipientId untuk kompatibilitas form
+          examples:
+            - rec-1
+        status:
+          $ref: '#/components/schemas/VaultStatusEnum'
+        checkInInterval:
+          $ref: '#/components/schemas/CheckInIntervalEnum'
+        gracePeriod:
+          $ref: '#/components/schemas/GracePeriodEnum'
+        confirmation:
+          type: boolean
+          default: true
+          description: Konfirmasi kebenaran pengaturan Vault (harus bernilai true)
+
+    VaultPatchInput:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: >-
+        Payload pembaruan parsial Vault. Minimal satu properti wajib dikirim dan
+        properti di luar skema ditolak.
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 50
+        description:
+          type: string
+          maxLength: 200
+        status:
+          $ref: '#/components/schemas/VaultStatusEnum'
+        recipientId:
+          type: string
+          minLength: 1
+        checkInInterval:
+          $ref: '#/components/schemas/CheckInIntervalEnum'
+        gracePeriod:
+          $ref: '#/components/schemas/GracePeriodEnum'
+
+    PaginationMeta:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          examples:
+            - 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          examples:
+            - 10
+        total:
+          type: integer
+          minimum: 0
+          examples:
+            - 6
+        totalPages:
+          type: integer
+          minimum: 1
+          examples:
+            - 1
+
+    VaultFilesPaginationMeta:
+      type: object
+      required:
+        - vaultId
+        - vaultName
+        - vaultStatus
+        - page
+        - limit
+        - total
+        - totalPages
+      properties:
+        vaultId:
+          $ref: '#/components/schemas/VaultId'
+        vaultName:
+          type: string
+          examples:
+            - Important Documents
+        vaultStatus:
+          $ref: '#/components/schemas/VaultStatusEnum'
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 1
+
+    VaultSingleResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/VaultDto'
+
+    VaultListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/VaultDto'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    VaultFileListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/VaultFileDto'
+        meta:
+          $ref: '#/components/schemas/VaultFilesPaginationMeta'
+
+    VaultReleaseRequestInput:
+      type: object
+      required:
+        - recipientPublicKeyPem
+      properties:
+        recipientPublicKeyPem:
+          type: string
+          minLength: 64
+          description: Kunci publik X25519 berformat SPKI PEM milik Emergency Recipient
+
+    VaultReleaseBundleResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - envelope
+            - signatureAlgorithm
+            - signatureBase64
+            - signerPublicKeyPem
+          properties:
+            envelope:
+              type: object
+            signatureAlgorithm:
+              type: string
+              enum:
+                - Ed25519
+            signatureBase64:
+              type: string
+            signerPublicKeyPem:
+              type: string
+
+    VaultVerifyReleaseInput:
+      type: object
+      required:
+        - bundle
+        - trustedSignerPublicKeyPem
+        - recipientPrivateKeyPem
+      properties:
+        bundle:
+          type: object
+        trustedSignerPublicKeyPem:
+          type: string
+          minLength: 32
+        recipientPrivateKeyPem:
+          type: string
+          minLength: 32
+        expectedVaultId:
+          type: string
+
+    VaultVerifyReleaseResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - verified
+            - signerKeyId
+            - recipientKeyId
+            - payload
+          properties:
+            verified:
+              type: boolean
+            signerKeyId:
+              type: string
+            recipientKeyId:
+              type: string
+            payload:
+              type: object
+
+    ExternalTimeSyncResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - utcTime
+            - localServerUtc
+            - source
+            - degraded
+            - fallbackUsed
+            - driftMs
+            - latencyMs
+          properties:
+            utcTime:
+              type: string
+              format: date-time
+            localServerUtc:
+              type: string
+              format: date-time
+            source:
+              type: string
+              enum:
+                - timeapi.io
+                - local-ntp-fallback
+            degraded:
+              type: boolean
+            fallbackUsed:
+              type: boolean
+            fallbackReason:
+              type:
+                - string
+                - 'null'
+            driftMs:
+              type: integer
+            latencyMs:
+              type: integer
+
+    CuacaResponse:
+      type: object
+      description: Data suhu terkini di sekitar kampus dari layanan Open-Meteo
+      required:
+        - suhuC
+        - waktu
+      properties:
+        suhuC:
+          type: number
+          description: Suhu udara dalam derajat Celsius
+          examples:
+            - 31.2
+        waktu:
+          type: string
+          description: Waktu pengamatan suhu pada zona waktu Asia/Jakarta
+          examples:
+            - '2026-10-16T15:30'
+
+    ValidationIssueItem:
+      type: object
+      required:
+        - field
+        - message
+        - code
+      properties:
+        field:
+          type: string
+          examples:
+            - gracePeriod
+        message:
+          type: string
+          examples:
+            - >-
+              Grace Period tidak proporsional: untuk Check-in Interval 7 days,
+              Grace Period maksimal adalah 48 hours (72 hours ditolak).
+        code:
+          type: string
+          examples:
+            - custom
+
+    ProblemDetails:
+      type: object
+      description: Format respons error standar sesuai RFC 9457 (application/problem+json)
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          examples:
+            - https://lastkey.local/problems/validation-error
+        title:
+          type: string
+          examples:
+            - Unprocessable Content
+        status:
+          type: integer
+          examples:
+            - 422
+        detail:
+          type: string
+          examples:
+            - Validasi input gagal. Periksa daftar kesalahan pada properti errors.
+        instance:
+          type: string
+          format: uri-reference
+          examples:
+            - /api/v1/vaults
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationIssueItem'
+        fieldErrors:
+          type: object
+          additionalProperties:
+            type: string

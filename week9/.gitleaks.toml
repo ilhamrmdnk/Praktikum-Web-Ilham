@@ -1,0 +1,16 @@
+title = "LastKey Gitleaks Configuration (Full Git History Audit)"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Triaged False Positive: Lynis system audit SHA-1 40-hex machine HostID and Git commit SHA in historical gitleaks.json report"
+condition = "AND"
+paths = [
+  '''^security/evidence/vm-hardening/lynis-log-final\.txt$''',
+  '''^security/gitleaks\.json$''',
+]
+regexTarget = "line"
+regexes = [
+  '''(adb374db71bf540d1528e8a048f0109d27f9ddc6|80511504f9b8e1fb1f1984d5772529896f0a6865)''',
+]

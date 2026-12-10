@@ -1,0 +1,28 @@
+id: LK-DET-001
+title: Brute-Force Login Attempts Detected
+status: active
+severity: HIGH
+risk_ref: R01 (T01 - Spoofing / Credential Abuse)
+description: >-
+  Mendeteksi percobaan login gagal berulang (>= 5 kali dalam jendela waktu 5 menit)
+  dari alamat IP yang sama atau menargetkan akun pengguna LastKey yang sama.
+logsource:
+  product: lastkey
+  service: lastkey-app
+detection:
+  selection:
+    event: auth.login.failed
+    outcome: FAILURE
+  condition:
+    aggregation: count
+    group_by:
+      - ip
+      - actor
+    timeframe_seconds: 300
+    threshold: 5
+falsepositives:
+  - Pengguna sah lupa password atau salah ketik berulang setelah rotasi password lalu berhasil login pada percobaan berikutnya.
+  - Uji beban / pengujian otomatis dari IP loopback (127.0.0.1).
+response:
+  playbook: security/playbooks/pb-01-credential-compromise.md
+  action: Blokir sementara IP di UFW/Nginx, verifikasi log sukses login, dan paksa rotasi sesi bila akun terkompromi.
