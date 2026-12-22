@@ -1,0 +1,29 @@
+# ==============================================================================
+# LastKey — Port Scan & Socket Exposure Baseline (BEFORE Firewall & Segmentation)
+# Environment : Development / Pre-Hardening Baseline (sebelum Tugas 3 Checkpoint 1)
+# Date (UTC)  : 2026-12-09T19:05:00Z
+# ==============================================================================
+
+=== 1. UFW STATUS BEFORE WEB SEGMENTATION ===
+Status: inactive (atau hanya baseline sebelum pembatasan eksplisit port aplikasi/DB)
+Default policy: allow (incoming) — belum menerapkan pembatasan port 3000/tcp & 5432/tcp
+
+=== 2. HOST / DEV SOCKET EXPOSURE BEFORE SEGMENTATION ===
+Command: ss -tuln | grep -E ":(22|80|443|3000|5432)\b"
+Netid  State   Recv-Q  Send-Q  Local Address:Port   Peer Address:Port
+tcp    LISTEN  0       128     0.0.0.0:22           0.0.0.0:*
+tcp    LISTEN  0       511     0.0.0.0:3000         0.0.0.0:*
+tcp    LISTEN  0       200     0.0.0.0:5432         0.0.0.0:*
+
+=== 3. PORT EXPOSURE SUMMARY (BEFORE) ===
+Target: 127.0.0.1 / Server Interface (Pre-Hardening)
+PORT     STATE   SERVICE      RISK ASSESSMENT
+22/tcp   open    ssh          Perlu rate-limit & key-only auth
+80/tcp   closed  http         Belum ada edge redirect ke HTTPS
+443/tcp  closed  https        Belum ada terminasi TLS 1.2/1.3 & HSTS
+3000/tcp open    next-app     [RISIKO TINGGI] Aplikasi Next.js terekspos langsung tanpa TLS
+5432/tcp open    postgresql   [RISIKO KRITIS] PostgreSQL terekspos langsung (Risiko R02, R05)
+
+=== 4. DOCKER COMPOSE NETWORK CHECK (BEFORE) ===
+- Belum ada service `proxy` untuk terminasi TLS 1.2/1.3 dan HSTS.
+- Akses pengujian masih menuju port 3000 HTTP plaintext tanpa enkripsi transport.

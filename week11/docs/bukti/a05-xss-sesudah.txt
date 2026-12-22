@@ -1,0 +1,1 @@
+<p class="mt-2 whitespace-pre-line text-sm text-zinc-300">&lt;img src=x onerror=&quot;alert(&#x27;XSS &#x27; + document.domain)&quot;&gt;</p>
