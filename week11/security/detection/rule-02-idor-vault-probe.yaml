@@ -1,0 +1,33 @@
+id: LK-DET-002
+title: Potential IDOR / Vault Enumeration Probe
+status: active
+severity: HIGH
+risk_ref: R02 (T04 - Information Disclosure)
+description: >-
+  Mendeteksi pola enumerasi ID vault atau upaya Horizontal Privilege Escalation (IDOR)
+  ketika satu aktor atau alamat IP memicu >= 3 kejadian penolakan akses vault
+  (vault.access.denied atau api.vault.not_found) dalam rentang waktu 3 menit.
+logsource:
+  product: lastkey
+  service: lastkey-app
+detection:
+  selection:
+    event:
+      - vault.access.denied
+      - api.vault.not_found
+    outcome:
+      - DENIED
+      - FAILURE
+  condition:
+    aggregation: count
+    group_by:
+      - ip
+      - actor
+    timeframe_seconds: 180
+    threshold: 3
+falsepositives:
+  - Developer atau penguji QA menjalankan skrip curl/Bruno untuk menguji endpoint 404 (/api/v1/vaults/v-999) dari localhost.
+  - Pengguna membuka bookmark lama ke vault yang baru saja dihapus.
+response:
+  playbook: security/playbooks/pb-01-credential-compromise.md
+  action: Audit sesi pengguna terkait, periksa apakah ada akses lintas-owner yang berhasil, dan cabut sesi jika anomali berlanjut.

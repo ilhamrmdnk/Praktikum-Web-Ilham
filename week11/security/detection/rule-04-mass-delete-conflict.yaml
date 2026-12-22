@@ -1,0 +1,27 @@
+id: LK-DET-004
+title: Repeated Destructive Vault Deletion Conflicts
+status: active
+severity: MEDIUM
+risk_ref: R02 (Availability & Data Destruction Attempt)
+description: >-
+  Mendeteksi >= 3 percobaan penghapusan vault yang ditolak dengan 409 Conflict
+  (masih memiliki VaultFile berelasi atau berstatus LOCKED) dalam 5 menit dari IP yang sama,
+  yang dapat mengindikasikan skrip sabotase otomatis.
+logsource:
+  product: lastkey
+  service: lastkey-app
+detection:
+  selection:
+    event: api.vault.delete_conflict
+    outcome: DENIED
+  condition:
+    aggregation: count
+    group_by:
+      - ip
+    timeframe_seconds: 300
+    threshold: 3
+falsepositives:
+  - Pengguna yang mencoba menghapus beberapa vault secara berurutan melalui UI/API tanpa menyadari vault masih berisi file.
+response:
+  playbook: security/playbooks/pb-03-dead-mans-switch-tampering.md
+  action: Verifikasi keabsahan sesi pelaku dan pastikan tidak ada vault aktif yang berhasil dihapus secara tidak sah.

@@ -1,0 +1,14 @@
+HTTP/1.1 200 OK
+Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+content-type: application/json
+Date: Tue, 22 Dec 2026 03:53:48 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+{"data":{"id":1,"nama":"Diubah oleh Budi","kategori":"Perangkat","catatan":"Item publik sintetis milik Ani","deskripsi":"Panel surya portabel untuk kebutuhan cadangan energi darurat.","tersedia":true,"pemilikId":"1eJ2IvunpCmNtn1meJ1N1EADwfd1JurB","createdAt":"2026-12-22T03:52:41.537Z","updatedAt":"2026-12-22T03:53:47.910Z"}}

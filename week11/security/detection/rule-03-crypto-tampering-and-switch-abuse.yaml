@@ -1,0 +1,34 @@
+id: LK-DET-003
+title: Cryptographic Integrity Failure or Dead Man's Switch Abuse
+status: active
+severity: CRITICAL
+risk_ref: R02 / R03 / R05 (Tampering & Encryption Key Integrity)
+description: >-
+  Memicu peringatan KRITIS secara instan (>= 1 kejadian) apabila terjadi kegagalan
+  dekripsi AES-256-GCM / validasi AAD (indikasi manipulasi ciphertext atau ketidakcocokan kunci),
+  percobaan check-in tidak sah oleh peran non-OWNER, atau percobaan pemanggilan demo switcher di produksi.
+logsource:
+  product: lastkey
+  service: lastkey-app
+detection:
+  selection:
+    event:
+      - vault.decrypt.failed
+      - checkin.unauthorized
+      - auth.demo_switch.blocked
+    outcome:
+      - DENIED
+      - FAILURE
+  condition:
+    aggregation: count
+    group_by:
+      - event
+      - resource
+    timeframe_seconds: 600
+    threshold: 1
+falsepositives:
+  - Kesalahan konfigurasi environment variable LASTKEY_ENCRYPTION_KEY_BASE64 saat deployment baru (masih harus diinvestigasi segera).
+  - Pengujian akses negatif terencana oleh tim keamanan internal.
+response:
+  playbook: security/playbooks/pb-02-encryption-key-leak.md
+  action: Isolasi segera, verifikasi integritas database PostgreSQL & kunci enkripsi, dan bekukan sementara release otomatis Dead Man's Switch.

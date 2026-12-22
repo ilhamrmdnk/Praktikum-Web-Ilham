@@ -1,0 +1,4 @@
+OK     content-security-policy
+OK     x-content-type-options
+OK     referrer-policy
+OK     permissions-policy
